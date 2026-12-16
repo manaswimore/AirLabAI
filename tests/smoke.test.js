@@ -266,7 +266,7 @@ const tinyOutdoorSource = calculate({
 });
 check(tinyOutdoorSource.steadyState > 1e-94 && tinyOutdoorSource.steadyState < 1e-92, 'tiny air-change and penetration products do not underflow to exact zero');
 
-console.log('AirLab tests passed: ' + assertions + ' assertions.');
+// Additional Momentic regression coverage is appended below.
 
 check(simulationSource.includes('timeSeries'), 'simulator returns a time series');
 const shortRun=calculate({C0:0,Co:45,V:50,lambda:1,P:1,k:0,CADR:0,source:0,t:.1});
@@ -287,3 +287,63 @@ check(app.includes('Previous readings have been cleared'), 'failed city search c
 check(app.includes("$('simout').replaceChildren()"), 'invalid simulator output is cleared');
 check(app.includes('annualSoloKm'), 'mobility uses a shared annual solo-driving baseline');
 check(html.includes('<option value="home">Work from home</option>'), 'work-from-home mode is available');
+
+const balancedExtreme = calculate({
+    C0: 2.005, Co: 2.005, V: 1e308, lambda: 1e308,
+    P: 1, k: 0, CADR: 0, source: 0, t: 2.4
+});
+checkClose(balancedExtreme.steadyState, 2.005, 1e-12, 'Balanced extreme ventilation preserves the exact equilibrium');
+checkClose(balancedExtreme.concentration, 2.005, 1e-12, 'Balanced extreme ventilation does not drift');
+const maxFinite = Number.MAX_VALUE;
+const maxFiniteSteady = calculate({
+    C0: maxFinite, Co: 45, V: 1, lambda: 0,
+    P: .8, k: 1, CADR: 0, source: maxFinite, t: .1
+});
+check(maxFiniteSteady.steadyState === maxFinite, 'Finite maximum steady state is retained without overflow');
+check(maxFiniteSteady.concentration === maxFinite, 'Initial concentration at maximum finite equilibrium remains stable');
+const largeRoomRatio = calculate({
+    C0: 55, Co: 45, V: 1e308, lambda: 0,
+    P: .8, k: 0, CADR: 3e-16, source: 7e-16, t: 87600
+});
+checkClose(largeRoomRatio.steadyState, 7/3, 1e-12, 'Large-room source/filter equilibrium uses the exact source-to-CADR ratio');
+const filterOnly = calculate({
+    C0: 1e308, Co: 45, V: 1e308, lambda: 0,
+    P: .8, k: 0, CADR: 1e-16, source: 0, t: 87600
+});
+check(filterOnly.equilibrium === 'unique' && filterOnly.steadyState === 0, 'Underflowing positive filtration is not treated as zero removal');
+const increasingExtreme = calculate({
+    C0: 1.79769313486231e308, Co: maxFinite, V: 1,
+    lambda: 3, P: 1, k: 0, CADR: 0, source: 0, t: 1
+});
+check(increasingExtreme.concentration > increasingExtreme.timeSeries[0].concentration, 'Near-maximum outdoor concentration drives indoor concentration upward');
+const tinySource = calculate({
+    C0: 0, Co: 45, V: 1e125, lambda: 0,
+    P: 0, k: 0, CADR: 0, source: 1e-200, t: 87600
+});
+check(tinySource.equilibrium === 'none' && tinySource.concentration > 0, 'Tiny positive source with no removal remains an increasing system');
+const asymptoticClearance = calculate({
+    C0: 10, Co: 45, V: 10, lambda: .1,
+    P: 0, k: .2, CADR: 0, source: 3, t: 24
+});
+check(asymptoticClearance.t90AbsoluteMinutes === null, 'Absolute clearance is unreachable when steady state equals the target');
+const subnormalStart = calculate({
+    C0: Number.MIN_VALUE, Co: 0, V: 50, lambda: 0,
+    P: .8, k: 1, CADR: 0, source: 0, t: 24
+});
+checkClose(subnormalStart.t90AbsoluteMinutes, Math.log(10)*60, 1e-10, 'Absolute t90 works for the smallest positive starting concentration');
+const tinyDuration = calculate({
+    C0: 0, Co: 45, V: 1, lambda: 0,
+    P: .8, k: 0, CADR: 0, source: 1e308, t: Number.MIN_VALUE
+});
+check(tinyDuration.timeSeries[24].time === Number.MIN_VALUE, 'Final sample preserves the smallest positive duration');
+check(tinyDuration.timeSeries[24].concentration > 0, 'Final sample preserves concentration produced during a subnormal duration');
+check(server.includes("typeof requestBody.message !== 'string'"), 'Chat API rejects non-string message values before Gemini');
+check(server.includes("admin2: item.admin2 || ''"), 'Geocoding response includes secondary administrative labels');
+check(app.includes('labelCounts.get(baseLabel) > 1'), 'Duplicate city suggestions receive distinguishing labels');
+check(app.includes('dataAge>6*60*60*1000'), 'Air Overview rejects stale model data');
+check(app.includes("inputs.t > 0 && inputs.t < 1e-5"), 'Tiny positive simulator durations use scientific time labels');
+check(app.includes('formatNumber(Number(point.concentration))'), 'Tiny time-series concentrations remain visible');
+check(app.includes("navBackdrop.id = 'nav-backdrop'"), 'Mobile drawer backdrop blocks clicks on underlying controls');
+check(css.includes('#nav-backdrop{position:fixed;inset:0;z-index:9'), 'Mobile backdrop sits above page controls and below navigation');
+
+console.log('AirLab tests passed: ' + assertions + ' assertions.');

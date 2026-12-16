@@ -74,6 +74,8 @@ function nav(name) {
     ).textContent;
 
     $('side').classList.remove('open');
+    // Reset the viewport when switching modules, especially on mobile.
+    window.scrollTo(0, 0);
 
     if (name === 'experiments') {
         renderHistory();
@@ -129,6 +131,8 @@ async function search() {
         $('places').replaceChildren();
 
         if (!Array.isArray(data.results) || data.results.length === 0) {
+            clearAirDisplay('No matching place found. Previous readings have been cleared. Check the spelling or try a nearby city.');
+            $('planout').replaceChildren();
             const message = document.createElement('p');
             message.textContent = 'No matching place found. Check the spelling or try a nearby city.';
             $('places').append(message);
@@ -149,7 +153,11 @@ async function search() {
             $('places').append(button);
         });
     } catch (error) {
-        if (requestId === S.searchRequest) toast(error.message);
+        if (requestId === S.searchRequest) {
+            clearAirDisplay('Location search failed. Previous readings have been cleared. Please try again.');
+            $('planout').replaceChildren();
+            toast(error.message);
+        }
     }
 }
 
@@ -202,10 +210,10 @@ function chart(times, values, currentTime, currentValue) {
         if(Number.isFinite(time)&&Number.isFinite(value)&&(!Number.isFinite(now)||time>now)&&(!Number.isFinite(now)||time<=now+86400000))series.push({time,value});
     }
     if(!series.length)return;series.sort((x,y)=>x.time-y.time);
-    const start=series[0].time,end=start+86400000,max=Math.max(10,...series.map(x=>x.value))*1.15,left=38,right=14,top=12,bottom=27,ph=h-top-bottom,pw=w-left-right;
-    ctx.font='12px DM Sans, sans-serif';ctx.fillStyle='#b5a4b4';ctx.strokeStyle='rgba(181,143,175,.18)';
-    for(let i=0;i<=4;i++){const y=top+i*ph/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(w-right,y);ctx.stroke();ctx.fillText(String(Math.round(max*(4-i)/4)),2,y+4);}
-    ctx.fillText('Now',left,h-6);ctx.fillText('24h',w-right-22,h-6);
+    const start=series[0].time,end=start+86400000,max=Math.max(10,...series.map(x=>x.value))*1.15,left=w<420?48:42,right=14,top=12,bottom=27,ph=h-top-bottom,pw=w-left-right;
+    ctx.font=(w<420?'10px':'12px')+' DM Sans, sans-serif';ctx.fillStyle='#b5a4b4';ctx.strokeStyle='rgba(181,143,175,.18)';ctx.textAlign='right';
+    for(let i=0;i<=4;i++){const y=top+i*ph/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(w-right,y);ctx.stroke();ctx.fillText(String(Math.round(max*(4-i)/4)),left-7,y+4);}
+    ctx.textAlign='left';ctx.fillText('Now',left,h-6);ctx.textAlign='right';ctx.fillText('24h',w-right,h-6);ctx.textAlign='left';
     const pts=series.map(x=>({x:left+Math.max(0,Math.min(1,(x.time-start)/(end-start)))*pw,y:top+ph-x.value/max*ph}));
     const grad=ctx.createLinearGradient(0,top,0,h-bottom);grad.addColorStop(0,'rgba(255,79,154,.25)');grad.addColorStop(1,'rgba(255,79,154,0)');
     ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.lineTo(pts[pts.length-1].x,h-bottom);ctx.lineTo(pts[0].x,h-bottom);ctx.closePath();ctx.fillStyle=grad;ctx.fill();
@@ -429,10 +437,14 @@ function sim() {
         const time = document.createElement('td');
         const value = document.createElement('td');
         const interval = inputs.t / 24;
-        const timePrecision = interval > 0
-            ? Math.min(6, Math.max(1, Math.ceil(-Math.log10(interval)) + 1))
-            : 1;
-        time.textContent = Number(point.time).toFixed(timePrecision);
+        if (interval > 0 && interval < 1e-5) {
+            time.textContent = Number(point.time).toExponential(3);
+        } else {
+            const timePrecision = interval > 0
+                ? Math.min(10, Math.max(1, Math.ceil(-Math.log10(interval)) + 1))
+                : 1;
+            time.textContent = Number(point.time).toFixed(timePrecision);
+        }
         value.textContent = Number(point.concentration).toFixed(2);
         row.append(time, value);
         body.append(row);
@@ -553,6 +565,43 @@ function csv() {
 // 11. GEMINI ASSISTANT
 // ==========================================
 
+// Render a safe subset of Markdown without inserting model-generated HTML.
+function appendInlineMarkdown(parent, value) {
+    const pattern = /\*\*(.+?)\*\*|\x60([^\x60]+)\x60/g;
+    const text = String(value || '');
+    let cursor = 0, match;
+    while ((match = pattern.exec(text))) {
+        if (match.index > cursor) parent.append(document.createTextNode(text.slice(cursor, match.index)));
+        const node = document.createElement(match[1] ? 'strong' : 'code');
+        node.textContent = match[1] || match[2];
+        parent.append(node);
+        cursor = pattern.lastIndex;
+    }
+    if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
+}
+function renderAssistantMarkdown(container, markdown) {
+    const source = String(markdown || '').replace(/\\\((.*?)\\\)/g, '$1').replace(/\\\[(.*?)\\\]/gs, '$1');
+    const lines = source.split(/\r?\n/);
+    let list = null;
+    for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) { list = null; continue; }
+        const itemMatch = line.match(/^(?:[-*]|\d+[.)])\s+(.+)$/);
+        if (itemMatch) {
+            if (!list) { list = document.createElement('ul'); container.append(list); }
+            const item = document.createElement('li');
+            appendInlineMarkdown(item, itemMatch[1]);
+            list.append(item);
+            continue;
+        }
+        list = null;
+        const headingMatch = line.match(/^#{1,3}\s+(.+)$/);
+        const block = document.createElement(headingMatch ? 'h4' : 'p');
+        appendInlineMarkdown(block, headingMatch ? headingMatch[1] : line);
+        container.append(block);
+    }
+}
+
 async function ask() {
     const question = $('question').value.trim();
 
@@ -599,12 +648,13 @@ async function ask() {
         assistantMessage.className =
             'bubble message assistant-message';
 
-        assistantMessage.textContent =
-            'AirLab AI · Live Gemini (' +
-            data.model +
-            (data.fallbackUsed ? ' · automatic fallback' : '') +
-            '): ' +
-            data.reply;
+        const responseLabel = document.createElement('small');
+        responseLabel.textContent = 'AirLab AI · Live Gemini (' + data.model + (data.fallbackUsed ? ' · automatic fallback' : '') + ')';
+        assistantMessage.append(responseLabel);
+        const responseBody = document.createElement('div');
+        responseBody.className = 'assistant-response';
+        renderAssistantMarkdown(responseBody, data.reply);
+        assistantMessage.append(responseBody);
 
         $('chat').append(assistantMessage);
         $('chat').scrollTop = $('chat').scrollHeight;
@@ -696,6 +746,13 @@ $('compare').onclick = () => {
         home: 1
     }[mode];
     const avoided = annualSoloKm * avoidedShare;
+    const modeAssumption = mode === 'carpool'
+        ? 'Carpool assumption: two commuters share one vehicle, so this estimate counts 50% of the solo-driving distance as avoided. Actual savings depend on occupancy, pickup detours and shared-route distance.'
+        : mode === 'public'
+            ? 'Public transport assumption: the full solo-vehicle commute distance is avoided; transit service emissions are not included.'
+            : mode === 'private'
+                ? 'Solo vehicle is the baseline, so avoided distance and avoided tailpipe CO₂ are zero.'
+                : 'This illustrative scenario assumes the full solo-vehicle commute is avoided; indirect or alternative-mode emissions are not included.';
 
     $('mobout').innerHTML = `
         <article>
@@ -708,12 +765,23 @@ $('compare').onclick = () => {
 
             <small>
                 Assumes 52 weeks, one-way distance and editable
-                vehicle factor. Transit emissions and occupancy
-                are not modelled.
+                vehicle factor. Transit emissions are not modelled.
+                ${modeAssumption}
             </small>
         </article>
     `;
 };
+
+function invalidateMobilityResult() {
+    $('mobout').replaceChildren();
+    const notice = document.createElement('p');
+    notice.textContent = 'Inputs changed. Run Compare routine again to calculate an estimate for the current selections.';
+    $('mobout').append(notice);
+}
+['mode', 'km', 'days', 'ef'].forEach((id) => {
+    $(id).addEventListener('input', invalidateMobilityResult);
+    $(id).addEventListener('change', invalidateMobilityResult);
+});
 
 // ==========================================
 // 14. EVENT LISTENERS

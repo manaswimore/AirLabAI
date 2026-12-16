@@ -51,13 +51,14 @@ function calculateIndoorPM25(input){
    const exponent=(lambda===0&&k===0&&CADR>0)
     ? safeProduct([CADR,inverseVolume,time])
     : safeProduct([K,time]);
+   if(exponent>36)return steadyState+(C0-steadyState)*Math.exp(-exponent);
    const fraction=-Math.expm1(-exponent);
    return C0+(steadyState-C0)*fraction;
   };
  }
  const concentration=at(t);
  if(!Number.isFinite(concentration)||concentration<0)throw new RangeError('The calculated concentration is outside the supported numeric range.');
- const t90SteadyStateMinutes=noRemoval?null:(K>0?Math.log(10)/K*60:null);
+ const t90SteadyStateMinutes=noRemoval?null:(K>0?Math.log(10)/K*60:Infinity);
  let t90AbsoluteMinutes=null;
  if(!noRemoval&&C0>0&&K>0){
   const steadyRatio=steadyState/C0;
@@ -66,7 +67,7 @@ function calculateIndoorPM25(input){
   // equal: a first-order curve never reaches its equilibrium at finite time.
   if(steadyRatio<threshold-8*Number.EPSILON&&steadyRatio<1){
    const ratio=(threshold-steadyRatio)/(1-steadyRatio);
-   if(ratio>0)t90AbsoluteMinutes=-Math.log(ratio)/K*60;
+   if(ratio>0)t90AbsoluteMinutes=K>0?-Math.log(ratio)/K*60:Infinity;
   }
  }
  const timeSeries=Array.from({length:25},(_,i)=>{

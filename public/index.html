@@ -42,6 +42,8 @@
       </div>
     </div>
 
+    <button id="close-menu" class="nav-close" type="button" aria-label="Close navigation">×</button>
+
     <div class="nav-label">WORKSPACE</div>
 
     <nav aria-label="Main navigation">
@@ -89,7 +91,7 @@
     <!-- Header -->
     <header>
 
-      <button id="menu" aria-label="Open navigation">
+      <button id="menu" aria-label="Open navigation" aria-controls="side" aria-expanded="false">
         ☰
       </button>
 
@@ -188,13 +190,14 @@
 
         <article>
 
-          <h3>Next 24 hours · PM2.5</h3>
+          <h3>Next 24 hours · PM2.5 (µg/m³)</h3>
 
           <canvas
             id="chart"
             height="190"
             aria-label="Hourly PM2.5 forecast chart"
           ></canvas>
+          <p id="forecast-note" class="forecast-note" aria-live="polite"></p>
 
         </article>
 

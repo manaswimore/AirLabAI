@@ -1,5 +1,18 @@
 'use strict';
 (function(root){
+function safeProduct(factors){
+ if(factors.some(value=>value===0))return 0;
+ let product=1;
+ for(const factor of factors){
+  product*=factor;
+  if(!Number.isFinite(product)||product===0){
+   const sign=factors.reduce((result,value)=>result*Math.sign(value),1);
+   const logMagnitude=factors.reduce((total,value)=>total+Math.log(Math.abs(value)),0);
+   return sign*Math.exp(logMagnitude);
+  }
+ }
+ return product;
+}
 function calculateIndoorPM25(input){
  if(!input||typeof input!=='object')throw new TypeError('Simulation inputs are required.');
  const {C0,Co,V,lambda,P,k,CADR,source,t}=input,values=[C0,Co,V,lambda,P,k,CADR,source,t];
@@ -10,7 +23,8 @@ function calculateIndoorPM25(input){
  if(![indoor,filter].every(Number.isFinite))throw new RangeError('These input magnitudes exceed the simulator numeric range. Reduce the rates or source.');
  const scale=Math.max(lambda,k,filter,indoor,1),den=lambda/scale+k/scale+filter/scale,K=scale*den;
  if(!Number.isFinite(K))throw new RangeError('Combined removal rate is too large. Reduce the rate inputs.');
- const scaledOutdoor=(lambda/scale)*P*Co;
+ // Evaluate the outdoor source product without prematurely underflowing lambda × P.
+ const scaledOutdoor=safeProduct([lambda,P,Co,1/scale]);
  const scaledIndoor=indoor/scale;
  const scaledA=scaledOutdoor+scaledIndoor;
  const A=K===0?P*lambda*Co+indoor:(Number.isFinite(scaledA*scale)?scaledA*scale:null);
@@ -19,9 +33,18 @@ function calculateIndoorPM25(input){
  if(!noRemoval){
   steadyState=scaledA/den;
   if(!Number.isFinite(steadyState))throw new RangeError('The calculated steady state is outside the supported numeric range.');
-  // Use expm1 near time zero and the equilibrium-weighted form after substantial decay.
-  // The split avoids cancellation both when K·t is tiny and when C0 is extremely large.
-  at=time=>{const exponent=-K*time,decay=Math.exp(exponent);return decay<0.5?steadyState+(C0-steadyState)*decay:C0+(steadyState-C0)*(-Math.expm1(exponent));};
+  // Keep the decaying term in log space when exp(-K·t) approaches the
+  // subnormal range; multiplying a rounded subnormal exponential by C0
+  // can otherwise overstate the result substantially.
+  at=time=>{
+   const exponent=-K*time,delta=C0-steadyState;
+   if(delta===0)return steadyState;
+   if(exponent < -700){
+    const decayed=Math.sign(delta)*Math.exp(Math.log(Math.abs(delta))+exponent);
+    return steadyState+decayed;
+   }
+   return steadyState+delta*Math.exp(exponent);
+  };
  }
  const concentration=at(t);if(!Number.isFinite(concentration)||concentration<0)throw new RangeError('The calculated concentration is outside the supported numeric range.');
  const t90SteadyStateMinutes=noRemoval?null:Math.log(10)/K*60;let t90AbsoluteMinutes=null;

@@ -347,3 +347,5 @@ check(app.includes("navBackdrop.id = 'nav-backdrop'"), 'Mobile drawer backdrop b
 check(css.includes('#nav-backdrop{position:fixed;inset:0;z-index:9'), 'Mobile backdrop sits above page controls and below navigation');
 
 console.log('AirLab tests passed: ' + assertions + ' assertions.');
+
+check(app.includes("point.time === 0 && index > 0"), 'Unrepresentable intermediate timestamps are identified instead of shown as zero');

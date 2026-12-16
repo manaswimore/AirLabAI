@@ -489,7 +489,7 @@ function sim() {
             : value.toFixed(digits);
     };
     const formatMinutes = (value, unavailable) =>
-        value === null ? unavailable : value > 0 && value < 0.05 ? '<0.1 min' : formatNumber(value, 1) + ' min';
+        value === null ? unavailable : !Number.isFinite(value) ? 'Unavailable' : value > 0 && value < 0.05 ? '<0.1 min' : formatNumber(value, 1) + ' min';
     const steadyStateLabel = steadyState === null
         ? (result.equilibrium === 'non-unique' ? 'Any concentration (no net change)' : 'No finite steady state')
         : formatNumber(steadyState) + ' µg/m³';

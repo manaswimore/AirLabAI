@@ -209,7 +209,7 @@ async function search() {
             const baseLabel = labels[index];
             const coordinates = [place.latitude, place.longitude].map(value => Number(value).toFixed(2)).join(', ');
             button.textContent = labelCounts.get(baseLabel) > 1
-                ? `${baseLabel} · ${place.admin2 || coordinates}`
+                ? `${baseLabel} · ${place.admin2 ? place.admin2 + ' · ' : ''}${coordinates}`
                 : baseLabel;
             button.onclick = () => load(place);
             $('places').append(button);
@@ -510,13 +510,15 @@ function sim() {
     const table = document.createElement('table');
     table.innerHTML = '<thead><tr><th>Time (h)</th><th>PM2.5 (µg/m³)</th></tr></thead>';
     const body = document.createElement('tbody');
-    series.forEach((point) => {
+    series.forEach((point, index) => {
         const row = document.createElement('tr');
         const time = document.createElement('td');
         const value = document.createElement('td');
         const interval = inputs.t / 24;
         if (inputs.t > 0 && inputs.t < 1e-5) {
-            time.textContent = Number(point.time).toExponential(3);
+            time.textContent = point.time === 0 && index > 0
+                ? '<5e-324'
+                : Number(point.time).toExponential(3);
         } else {
             const timePrecision = interval > 0
                 ? Math.min(10, Math.max(1, Math.ceil(-Math.log10(interval)) + 1))

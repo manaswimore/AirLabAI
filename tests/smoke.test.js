@@ -226,7 +226,7 @@ check(css.includes("white-space:normal;line-height:1.25;overflow-wrap:anywhere")
 check(html.includes("Room volume V (m³)"), 'simulator room volume unit is explicit');
 check(html.includes("Filter CADR (m³/h)"), 'simulator CADR unit is explicit');
 check(server.includes("candidate.finishReason !== 'STOP'"), 'non-complete Gemini finish reasons are rejected');
-check(server.includes("reply.length < 120"), 'short Gemini introductory fragments are rejected');
+check(!server.includes("reply.length < 120"), 'complete short Gemini answers are accepted');
 check(server.includes('Gemini returned an incomplete answer.'), 'incomplete Gemini answer returns an error instead of a live label');
 
 check(server.includes('upstreamInFlight'), 'in-flight request deduplication check');
@@ -236,6 +236,35 @@ check(server.includes('const retryableStatuses = [500, 502, 503, 504]'), '429 is
 check(server.includes('req.resume();'), 'oversized body drain check');
 
 check(server.includes('requestHits.size > 1000'), 'rate limiter cleanup check');
+check(server.includes('latitudeRaw === null || longitudeRaw === null'), 'missing air-quality coordinates are rejected instead of becoming zero');
+check(server.includes('A JSON object is required.'), 'null and non-object chat bodies return a validation error');
+check(app.includes('S.context = null;'), 'clearing location data also clears household assistant context');
+check(app.includes('S.context && S.place && S.air'), 'assistant only receives a household plan tied to the active location');
+check(app.includes('futureReadings.length === 0'), 'forecast chart discloses when future PM2.5 values are unavailable');
+check(html.includes('PM2.5 (µg/m³)'), 'forecast chart title discloses concentration units');
+check(app.includes("document.createElement(listTag)"), 'assistant Markdown preserves ordered versus unordered lists');
+check(app.includes("if ($('ask').disabled) return;"), 'assistant ignores Enter while a request is pending');
+check(app.includes('Please wait one minute before trying again'), 'temporary rate limits are not described as daily quota exhaustion');
+check(app.includes('removedLegacyRecord'), 'ID-less legacy experiments can be deleted');
+check(app.includes("document.addEventListener('click'"), 'mobile navigation closes on outside click');
+check(app.includes("event.key === 'Escape'"), 'mobile navigation closes with Escape');
+check(html.includes('id="close-menu"'), 'mobile navigation has a visible close control');
+check(css.includes('overflow-y:auto;overscroll-behavior:contain'), 'mobile navigation drawer can scroll independently');
+check(css.includes('overflow-wrap:normal;word-break:normal'), 'mobile page title does not break into single characters');
+check(app.includes('µg/m³. Compare only similar-time'), 'outdoor PM2.5 comparison includes its unit');
+
+const extremeDecay = calculate({
+    C0: 1e308, Co: 0, V: 50, lambda: 0,
+    P: 0, k: 100, CADR: 0, source: 0, t: 7.45
+});
+const expectedExtremeDecay = Math.exp(Math.log(1e308) - 745);
+checkClose(extremeDecay.concentration, expectedExtremeDecay, expectedExtremeDecay * 1e-10, 'extreme decay preserves the subnormal exponential product');
+
+const tinyOutdoorSource = calculate({
+    C0: 0, Co: 1e308, V: 50, lambda: 1e-200,
+    P: 1e-200, k: 0.24, CADR: 320, source: 0, t: 24
+});
+check(tinyOutdoorSource.steadyState > 1e-94 && tinyOutdoorSource.steadyState < 1e-92, 'tiny air-change and penetration products do not underflow to exact zero');
 
 console.log('AirLab tests passed: ' + assertions + ' assertions.');
 

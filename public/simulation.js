@@ -5,6 +5,7 @@ function calculateIndoorPM25(input){
  const {C0,Co,V,lambda,P,k,CADR,source,t}=input,values=[C0,Co,V,lambda,P,k,CADR,source,t];
  if(values.some(v=>!Number.isFinite(v)))throw new RangeError('All simulator inputs must be finite numbers.');
  if(C0<0||Co<0||V<=0||lambda<0||P<0||P>1||k<0||CADR<0||source<0||t<0)throw new RangeError('Simulator inputs are outside their valid ranges.');
+ if(t>87600)throw new RangeError('Simulation duration must be 87,600 hours (10 years) or less.');
  const indoor=source/V,filter=CADR/V;
  if(![indoor,filter].every(Number.isFinite))throw new RangeError('These input magnitudes exceed the simulator numeric range. Reduce the rates or source.');
  const scale=Math.max(lambda,k,filter,indoor,1),den=lambda/scale+k/scale+filter/scale,K=scale*den;
@@ -18,12 +19,13 @@ function calculateIndoorPM25(input){
  if(!noRemoval){
   steadyState=scaledA/den;
   if(!Number.isFinite(steadyState))throw new RangeError('The calculated steady state is outside the supported numeric range.');
-  at=time=>C0+(steadyState-C0)*(-Math.expm1(-K*time));
+  // This form avoids catastrophic cancellation when C0 is very large and the decay is nearly complete.
+  at=time=>steadyState+(C0-steadyState)*Math.exp(-K*time);
  }
  const concentration=at(t);if(!Number.isFinite(concentration)||concentration<0)throw new RangeError('The calculated concentration is outside the supported numeric range.');
  const t90SteadyStateMinutes=noRemoval?null:Math.log(10)/K*60;let t90AbsoluteMinutes=null;
  if(!noRemoval&&C0>0&&steadyState<.1*C0&&steadyState<C0){const ratio=(.1*C0-steadyState)/(C0-steadyState);t90AbsoluteMinutes=-Math.log(ratio)/K*60;}
- const timeSeries=Array.from({length:25},(_,i)=>{const time=t*i/24,value=at(time);if(!Number.isFinite(value)||value<0)throw new RangeError('The time series exceeds the supported numeric range.');return {time,concentration:value};});
+ const timeSeries=Array.from({length:25},(_,i)=>{const time=t*(i/24),value=at(time);if(!Number.isFinite(time)||!Number.isFinite(value)||value<0)throw new RangeError('The time series exceeds the supported numeric range.');return {time,concentration:value};});
  return {A,K,steadyState,equilibrium,concentration,timeSeries,t90SteadyStateMinutes,t90AbsoluteMinutes};
 }
 root.AirLabSimulation=Object.freeze({calculateIndoorPM25});

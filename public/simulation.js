@@ -19,8 +19,9 @@ function calculateIndoorPM25(input){
  if(!noRemoval){
   steadyState=scaledA/den;
   if(!Number.isFinite(steadyState))throw new RangeError('The calculated steady state is outside the supported numeric range.');
-  // This form avoids catastrophic cancellation when C0 is very large and the decay is nearly complete.
-  at=time=>steadyState+(C0-steadyState)*Math.exp(-K*time);
+  // Use expm1 near time zero and the equilibrium-weighted form after substantial decay.
+  // The split avoids cancellation both when K·t is tiny and when C0 is extremely large.
+  at=time=>{const exponent=-K*time,decay=Math.exp(exponent);return decay<0.5?steadyState+(C0-steadyState)*decay:C0+(steadyState-C0)*(-Math.expm1(exponent));};
  }
  const concentration=at(t);if(!Number.isFinite(concentration)||concentration<0)throw new RangeError('The calculated concentration is outside the supported numeric range.');
  const t90SteadyStateMinutes=noRemoval?null:Math.log(10)/K*60;let t90AbsoluteMinutes=null;

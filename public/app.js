@@ -63,9 +63,29 @@ function toast(message) {
 // 2. NAVIGATION
 // ==========================================
 
+let navBackdrop = null;
 function closeNav() {
     $('side').classList.remove('open');
     $('menu').setAttribute('aria-expanded', 'false');
+    if (navBackdrop) {
+        navBackdrop.remove();
+        navBackdrop = null;
+    }
+}
+
+function openNav() {
+    $('side').classList.add('open');
+    $('menu').setAttribute('aria-expanded', 'true');
+    if (window.matchMedia('(max-width: 850px)').matches && !navBackdrop) {
+        navBackdrop = document.createElement('div');
+        navBackdrop.id = 'nav-backdrop';
+        navBackdrop.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            closeNav();
+        });
+        document.body.append(navBackdrop);
+    }
 }
 
 function nav(name) {
@@ -103,9 +123,8 @@ document.querySelectorAll('nav button').forEach((button) => {
 });
 
 $('menu').onclick = () => {
-    const opening = !$('side').classList.contains('open');
-    $('side').classList.toggle('open', opening);
-    $('menu').setAttribute('aria-expanded', String(opening));
+    if ($('side').classList.contains('open')) closeNav();
+    else openNav();
 };
 
 $('close-menu').onclick = closeNav;
@@ -180,17 +199,19 @@ async function search() {
             return;
         }
 
-        data.results.forEach((place) => {
+        const labels = data.results.map(place => [place.name, place.admin1, place.country].filter(Boolean).join(', '));
+        const labelCounts = labels.reduce((counts, label) => {
+            counts.set(label, (counts.get(label) || 0) + 1);
+            return counts;
+        }, new Map());
+        data.results.forEach((place, index) => {
             const button = document.createElement('button');
-
-            button.textContent = [
-                place.name,
-                place.admin1,
-                place.country
-            ].filter(Boolean).join(', ');
-
+            const baseLabel = labels[index];
+            const coordinates = [place.latitude, place.longitude].map(value => Number(value).toFixed(2)).join(', ');
+            button.textContent = labelCounts.get(baseLabel) > 1
+                ? `${baseLabel} · ${place.admin2 || coordinates}`
+                : baseLabel;
             button.onclick = () => load(place);
-
             $('places').append(button);
         });
     } catch (error) {
@@ -221,9 +242,17 @@ async function load(place) {
         const data = await api(`/api/air-quality?lat=${place.latitude}&lon=${place.longitude}`);
         if (requestId !== S.airRequest) return;
         const current=data?.current, latitude=Number(data?.latitude), longitude=Number(data?.longitude);
-        if(!current||!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(current.pm2_5)||!Number.isFinite(Date.parse(current.time))||
+        const timeText = typeof current?.time === 'string' ? current.time : '';
+        const hasExplicitZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(timeText);
+        const parsedCurrentTime = Date.parse(hasExplicitZone ? timeText : `${timeText}Z`);
+        const currentTimestamp = Number.isFinite(parsedCurrentTime)
+            ? parsedCurrentTime - (hasExplicitZone ? 0 : (Number(data?.utc_offset_seconds) || 0) * 1000)
+            : NaN;
+        const dataAge = Date.now() - currentTimestamp;
+        if(!current||!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(current.pm2_5)||!Number.isFinite(currentTimestamp)||
+            !Number.isFinite(dataAge)||dataAge>6*60*60*1000||dataAge< -60*60*1000||
             !Array.isArray(data.hourly?.time)||!Array.isArray(data.hourly?.pm2_5)||data.hourly.time.length!==data.hourly.pm2_5.length)
-            throw Error('Air-quality data is incomplete or unavailable for this location. Please try again.');
+            throw Error('Air-quality data is stale, incomplete, or unavailable for this location. Please try again.');
         S.place=place; S.air=data; $('status').textContent='CAMS model data loaded';
         const pairs=[['PM2.5',current.pm2_5,'µg/m³'],['PM10',current.pm10,'µg/m³'],['US AQI',current.us_aqi,'model index'],['NO₂',current.nitrogen_dioxide,'µg/m³']];
         $('metrics').innerHTML=pairs.map(item=>`<div>${item[0]}<b>${Number.isFinite(item[1])?item[1].toFixed(1):'—'}</b>${item[2]}</div>`).join('');
@@ -486,7 +515,7 @@ function sim() {
         const time = document.createElement('td');
         const value = document.createElement('td');
         const interval = inputs.t / 24;
-        if (interval > 0 && interval < 1e-5) {
+        if (inputs.t > 0 && inputs.t < 1e-5) {
             time.textContent = Number(point.time).toExponential(3);
         } else {
             const timePrecision = interval > 0
@@ -494,7 +523,7 @@ function sim() {
                 : 1;
             time.textContent = Number(point.time).toFixed(timePrecision);
         }
-        value.textContent = Number(point.concentration).toFixed(2);
+        value.textContent = formatNumber(Number(point.concentration));
         row.append(time, value);
         body.append(row);
     });

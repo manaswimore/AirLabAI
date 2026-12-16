@@ -21,8 +21,14 @@ const S = {
     searchRequest: 0, airRequest: 0
 };
 function clearAirDisplay(message) {
-    S.place = null; S.air = null;
-    $('status').textContent = message || 'Choose a location';
+    S.place = null;
+    S.air = null;
+    S.context = null;
+    $('planout').replaceChildren();
+    const statusMessage = message && message.startsWith('No matching place found')
+        ? 'No match · readings cleared'
+        : message || 'Choose a location';
+    $('status').textContent = statusMessage;
     $('metrics').querySelectorAll('b').forEach(node => { node.textContent = '—'; });
     $('insight').textContent = message || 'Choose a location to load the current model estimate.';
     chart([], []);
@@ -57,6 +63,11 @@ function toast(message) {
 // 2. NAVIGATION
 // ==========================================
 
+function closeNav() {
+    $('side').classList.remove('open');
+    $('menu').setAttribute('aria-expanded', 'false');
+}
+
 function nav(name) {
     tabs.forEach((tab) => {
         $(tab).classList.toggle('show', tab === name);
@@ -73,7 +84,7 @@ function nav(name) {
         `[data-tab="${name}"]`
     ).textContent;
 
-    $('side').classList.remove('open');
+    closeNav();
     // Reset the viewport when switching modules, especially on mobile.
     window.scrollTo(0, 0);
 
@@ -92,8 +103,28 @@ document.querySelectorAll('nav button').forEach((button) => {
 });
 
 $('menu').onclick = () => {
-    $('side').classList.toggle('open');
+    const opening = !$('side').classList.contains('open');
+    $('side').classList.toggle('open', opening);
+    $('menu').setAttribute('aria-expanded', String(opening));
 };
+
+$('close-menu').onclick = closeNav;
+
+document.addEventListener('click', event => {
+    if (
+        $('side').classList.contains('open') &&
+        !$('side').contains(event.target) &&
+        !$('menu').contains(event.target)
+    ) {
+        closeNav();
+    }
+});
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('side').classList.contains('open')) {
+        closeNav();
+    }
+});
 
 // ==========================================
 // 3. API HELPER
@@ -105,9 +136,16 @@ async function api(url, options) {
     try {
         data = await response.json();
     } catch {
-        throw Error('The server returned an invalid response. Please try again.');
+        const error = Error('The server returned an invalid response. Please try again.');
+        error.status = response.status;
+        throw error;
     }
-    if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
+    if (!response.ok) {
+        const error = Error(data.error || `HTTP ${response.status}`);
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
     return data;
 }
 
@@ -118,6 +156,9 @@ async function api(url, options) {
 async function search() {
     const query = $('city').value.trim();
     const requestId = ++S.searchRequest;
+    // A newer search supersedes any air-quality request started for an older city.
+    ++S.airRequest;
+    $('places').replaceChildren();
     if (query.length < 2) {
         $('places').replaceChildren();
         const message = document.createElement('p');
@@ -167,6 +208,7 @@ async function search() {
 
 async function load(place) {
     const requestId = ++S.airRequest;
+    $('city').value = [place.name, place.admin1, place.country].filter(Boolean).join(', ');
     // A plan is tied to the location and PM2.5 value used when it was generated.
     // Invalidate it immediately when another location is selected.
     $('planout').replaceChildren();
@@ -208,6 +250,13 @@ function chart(times, values, currentTime, currentValue) {
     if(Array.isArray(times)&&Array.isArray(values))for(let i=0;i<Math.min(times.length,values.length);i++){
         const time=Date.parse(times[i]),value=values[i];
         if(Number.isFinite(time)&&Number.isFinite(value)&&(!Number.isFinite(now)||time>now)&&(!Number.isFinite(now)||time<=now+86400000))series.push({time,value});
+    }
+    const futureReadings = series.filter(point => Number.isFinite(now) && point.time > now);
+    const forecastNote = $('forecast-note');
+    if (forecastNote) {
+        forecastNote.textContent = Number.isFinite(now) && Number.isFinite(currentValue) && futureReadings.length === 0
+            ? 'Forecast PM2.5 readings are unavailable. Only the current model estimate is shown.'
+            : '';
     }
     if(!series.length)return;series.sort((x,y)=>x.time-y.time);
     const start=series[0].time,end=start+86400000,max=Math.max(10,...series.map(x=>x.value))*1.15,left=w<420?48:42,right=14,top=12,bottom=27,ph=h-top-bottom,pw=w-left-right;
@@ -287,7 +336,7 @@ function plan() {
     if (indoor !== null) {
         actions.push([
             'Indoor/outdoor comparison',
-            `User-entered indoor PM2.5 ${indoor} µg/m³ versus CAMS model outdoor estimate ${Number(pm).toFixed(1)}. Compare only similar-time calibrated readings.`
+            `User-entered indoor PM2.5 ${indoor} µg/m³ versus CAMS model outdoor estimate ${Number(pm).toFixed(1)} µg/m³. Compare only similar-time calibrated readings.`
         ]);
     }
 
@@ -493,7 +542,16 @@ function renderHistory() {
         remove.type = 'button';
         remove.textContent = 'Delete';
         remove.addEventListener('click', () => {
-            S.experiments = loadExperiments().filter(item => item.id ? item.id !== experiment.id : item !== experiment);
+            let removedLegacyRecord = false;
+            const targetRecord = JSON.stringify(experiment);
+            S.experiments = loadExperiments().filter(item => {
+                if (experiment.id) return item.id !== experiment.id;
+                if (!removedLegacyRecord && JSON.stringify(item) === targetRecord) {
+                    removedLegacyRecord = true;
+                    return false;
+                }
+                return true;
+            });
             save();
             renderHistory();
         });
@@ -586,11 +644,16 @@ function renderAssistantMarkdown(container, markdown) {
     for (const rawLine of lines) {
         const line = rawLine.trim();
         if (!line) { list = null; continue; }
-        const itemMatch = line.match(/^(?:[-*]|\d+[.)])\s+(.+)$/);
-        if (itemMatch) {
-            if (!list) { list = document.createElement('ul'); container.append(list); }
+        const orderedMatch = line.match(/^(\d+)[.)]\s+(.+)$/);
+        const bulletMatch = line.match(/^[-*]\s+(.+)$/);
+        if (orderedMatch || bulletMatch) {
+            const listTag = orderedMatch ? 'ol' : 'ul';
+            if (!list || list.tagName.toLowerCase() !== listTag) {
+                list = document.createElement(listTag);
+                container.append(list);
+            }
             const item = document.createElement('li');
-            appendInlineMarkdown(item, itemMatch[1]);
+            appendInlineMarkdown(item, orderedMatch ? orderedMatch[2] : bulletMatch[1]);
             list.append(item);
             continue;
         }
@@ -603,6 +666,7 @@ function renderAssistantMarkdown(container, markdown) {
 }
 
 async function ask() {
+    if ($('ask').disabled) return;
     const question = $('question').value.trim();
 
     if (!question) return;
@@ -637,7 +701,9 @@ async function ask() {
                 context: {
                     location: S.place?.name || 'not selected',
                     outdoorPM25: S.air?.current?.pm2_5 ?? null,
-                    household: S.context || null
+                    household: S.context && S.place && S.air && S.context.location === S.place.name
+                        ? S.context
+                        : null
                 }
             })
         });
@@ -666,18 +732,16 @@ async function ask() {
         errorMessage.className =
             'bubble message error-message';
 
-        const isQuotaError =
-            /429|quota exceeded|rate limit|too many requests/i.test(
-                error.message || ''
-            );
+        const isRateLimited = error.status === 429;
+        const isDailyQuota = isRateLimited && /quota|daily/i.test(error.message || '');
 
-        errorMessage.textContent = isQuotaError
-            ? 'Daily AI limit reached. Gemini is temporarily unavailable ' +
-              'because today\'s API quota has been exhausted. Please try again ' +
-              'after the quota resets. Other AirLab features remain available.'
-            : 'Live request failed: ' +
-              error.message +
-              ' (No mock answer is shown as live.)';
+        errorMessage.textContent = isDailyQuota
+            ? 'Daily Gemini AI quota reached. The live assistant is temporarily unavailable. Please try again after the quota resets. Other AirLab features remain available.'
+            : isRateLimited
+                ? 'Gemini request limit reached. Please wait one minute before trying again. Other AirLab features remain available.'
+                : 'Live request failed: ' +
+                  error.message +
+                  ' (No mock answer is shown as live.)';
 
         $('chat').append(errorMessage);
         $('chat').scrollTop = $('chat').scrollHeight;
@@ -789,6 +853,13 @@ function invalidateMobilityResult() {
 
 // City search
 $('search').onclick = search;
+
+$('city').addEventListener('input', () => {
+    // Old suggestions must never remain selectable for a different query.
+    ++S.searchRequest;
+    ++S.airRequest;
+    $('places').replaceChildren();
+});
 
 $('city').onkeydown = (event) => {
     if (event.key === 'Enter') {

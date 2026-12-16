@@ -21,7 +21,19 @@ const S = {
     searchRequest: 0, airRequest: 0
 };
 function placeLabel(place) {
-    return [place?.name, place?.admin1, place?.country].filter(Boolean).join(', ');
+    // Include a secondary locality when it distinguishes a town from a larger
+    // city with the same name, while avoiding repeated administrative names.
+    const parts = [place?.name, place?.admin2, place?.admin1, place?.country].filter(Boolean);
+    return parts.filter((part, index) =>
+        parts.findIndex(candidate => candidate.toLocaleLowerCase() === part.toLocaleLowerCase()) === index
+    ).join(', ');
+}
+
+function formatSimulationNumber(value, digits = 2) {
+    if (!Number.isFinite(value)) return 'Unavailable';
+    return Math.abs(value) >= 1e6 || (value !== 0 && Math.abs(value) < 1e-2)
+        ? value.toExponential(3)
+        : value.toFixed(digits);
 }
 
 function updateReadingLocation() {
@@ -508,12 +520,7 @@ function sim() {
         ta: t90AbsoluteMinutes
     };
 
-    const formatNumber = (value, digits = 2) => {
-        if (!Number.isFinite(value)) return 'Unavailable';
-        return Math.abs(value) >= 1e6 || (value !== 0 && Math.abs(value) < 1e-4)
-            ? value.toExponential(3)
-            : value.toFixed(digits);
-    };
+    const formatNumber = formatSimulationNumber;
     const formatMinutes = (value, unavailable) =>
         value === null ? unavailable : !Number.isFinite(value) ? 'Unavailable' : value > 0 && value < 0.05 ? '<0.1 min' : formatNumber(value, 1) + ' min';
     const steadyStateLabel = steadyState === null
@@ -594,7 +601,7 @@ function renderHistory() {
         const timestamp = Date.parse(experiment.date);
         const concentration = Number(experiment.ct);
         const dateText = Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : 'Date unavailable';
-        const concentrationText = Number.isFinite(concentration) ? concentration.toFixed(2) : 'Unavailable';
+        const concentrationText = formatSimulationNumber(concentration);
         details.textContent = `Simulation · ${dateText} · Final PM2.5: ${concentrationText} µg/m³`;
         remove.type = 'button';
         remove.textContent = 'Delete';

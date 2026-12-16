@@ -520,13 +520,17 @@ async function route(req, res) {
     // --------------------------------------
 
     if (req.method === 'GET' && url.pathname === '/api/air-quality') {
-        const latitude = Number(
-            url.searchParams.get('lat')
-        );
+        const latitudeRaw = url.searchParams.get('lat');
+        const longitudeRaw = url.searchParams.get('lon');
 
-        const longitude = Number(
-            url.searchParams.get('lon')
-        );
+        if (latitudeRaw === null || longitudeRaw === null || latitudeRaw.trim() === '' || longitudeRaw.trim() === '') {
+            return send(res, 400, {
+                error: 'Latitude and longitude are required.'
+            });
+        }
+
+        const latitude = Number(latitudeRaw);
+        const longitude = Number(longitudeRaw);
 
         if (
             !Number.isFinite(latitude) ||
@@ -618,6 +622,12 @@ async function route(req, res) {
 
             return send(res, statusCode, {
                 error: error.message
+            });
+        }
+
+        if (!requestBody || typeof requestBody !== 'object' || Array.isArray(requestBody)) {
+            return send(res, 400, {
+                error: 'A JSON object is required.'
             });
         }
 
@@ -742,7 +752,6 @@ async function route(req, res) {
             }
             if (
                 !reply ||
-                reply.length < 120 ||
                 !/[.!?][”"'')\]]?$/.test(reply) ||
                 /(?:here is|i am airlab ai|i can help)[^.!?]*$/i.test(reply)
             ) {

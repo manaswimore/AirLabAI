@@ -349,4 +349,11 @@ check(css.includes('#nav-backdrop{position:fixed;inset:0;z-index:9'), 'Mobile ba
 
 check(app.includes("point.time === 0 && index > 0"), 'Unrepresentable intermediate timestamps are identified instead of shown as zero');
 
+check(app.includes('function clearNoMatchWarning()'), 'A successful city search clears stale no-match warnings');
+check(app.includes('clearNoMatchWarning();'), 'Successful geocoding results reset the previous no-match state');
+check(html.includes('id="reading-location"'), 'Air Overview includes a dedicated label for retained readings');
+check(app.includes('function updateReadingLocation()'), 'Retained air-quality data is labelled with its selected city');
+check(app.includes('updateReadingLocation();'), 'Reading location label updates when data is cleared or loaded');
+check(css.includes('.reading-location:empty{display:none}'), 'Empty reading-location label does not create extra layout space');
+
 console.log('AirLab tests passed: ' + assertions + ' assertions.');

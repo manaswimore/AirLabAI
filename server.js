@@ -501,6 +501,7 @@ async function route(req, res) {
                 results: (data.results || []).map((item) => ({
                     name: item.name,
                     admin1: item.admin1 || '',
+                    admin2: item.admin2 || '',
                     country: item.country || '',
                     latitude: item.latitude,
                     longitude: item.longitude,
@@ -520,13 +521,17 @@ async function route(req, res) {
     // --------------------------------------
 
     if (req.method === 'GET' && url.pathname === '/api/air-quality') {
-        const latitude = Number(
-            url.searchParams.get('lat')
-        );
+        const latitudeRaw = url.searchParams.get('lat');
+        const longitudeRaw = url.searchParams.get('lon');
 
-        const longitude = Number(
-            url.searchParams.get('lon')
-        );
+        if (latitudeRaw === null || longitudeRaw === null || latitudeRaw.trim() === '' || longitudeRaw.trim() === '') {
+            return send(res, 400, {
+                error: 'Latitude and longitude are required.'
+            });
+        }
+
+        const latitude = Number(latitudeRaw);
+        const longitude = Number(longitudeRaw);
 
         if (
             !Number.isFinite(latitude) ||
@@ -621,9 +626,19 @@ async function route(req, res) {
             });
         }
 
-        const message = String(requestBody.message || '')
-            .trim()
-            .slice(0, 5000);
+        if (!requestBody || typeof requestBody !== 'object' || Array.isArray(requestBody)) {
+            return send(res, 400, {
+                error: 'A JSON object is required.'
+            });
+        }
+
+        if (typeof requestBody.message !== 'string') {
+            return send(res, 400, {
+                error: 'Message must be a string.'
+            });
+        }
+
+        const message = requestBody.message.trim().slice(0, 5000);
 
         if (!message) {
             return send(res, 400, {
@@ -742,7 +757,6 @@ async function route(req, res) {
             }
             if (
                 !reply ||
-                reply.length < 120 ||
                 !/[.!?][”"'')\]]?$/.test(reply) ||
                 /(?:here is|i am airlab ai|i can help)[^.!?]*$/i.test(reply)
             ) {

@@ -21,8 +21,14 @@ const S = {
     searchRequest: 0, airRequest: 0
 };
 function clearAirDisplay(message) {
-    S.place = null; S.air = null;
-    $('status').textContent = message || 'Choose a location';
+    S.place = null;
+    S.air = null;
+    S.context = null;
+    $('planout').replaceChildren();
+    const statusMessage = message && message.startsWith('No matching place found')
+        ? 'No match · readings cleared'
+        : message || 'Choose a location';
+    $('status').textContent = statusMessage;
     $('metrics').querySelectorAll('b').forEach(node => { node.textContent = '—'; });
     $('insight').textContent = message || 'Choose a location to load the current model estimate.';
     chart([], []);
@@ -57,6 +63,31 @@ function toast(message) {
 // 2. NAVIGATION
 // ==========================================
 
+let navBackdrop = null;
+function closeNav() {
+    $('side').classList.remove('open');
+    $('menu').setAttribute('aria-expanded', 'false');
+    if (navBackdrop) {
+        navBackdrop.remove();
+        navBackdrop = null;
+    }
+}
+
+function openNav() {
+    $('side').classList.add('open');
+    $('menu').setAttribute('aria-expanded', 'true');
+    if (window.matchMedia('(max-width: 850px)').matches && !navBackdrop) {
+        navBackdrop = document.createElement('div');
+        navBackdrop.id = 'nav-backdrop';
+        navBackdrop.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            closeNav();
+        });
+        document.body.append(navBackdrop);
+    }
+}
+
 function nav(name) {
     tabs.forEach((tab) => {
         $(tab).classList.toggle('show', tab === name);
@@ -73,7 +104,7 @@ function nav(name) {
         `[data-tab="${name}"]`
     ).textContent;
 
-    $('side').classList.remove('open');
+    closeNav();
     // Reset the viewport when switching modules, especially on mobile.
     window.scrollTo(0, 0);
 
@@ -92,8 +123,27 @@ document.querySelectorAll('nav button').forEach((button) => {
 });
 
 $('menu').onclick = () => {
-    $('side').classList.toggle('open');
+    if ($('side').classList.contains('open')) closeNav();
+    else openNav();
 };
+
+$('close-menu').onclick = closeNav;
+
+document.addEventListener('click', event => {
+    if (
+        $('side').classList.contains('open') &&
+        !$('side').contains(event.target) &&
+        !$('menu').contains(event.target)
+    ) {
+        closeNav();
+    }
+});
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('side').classList.contains('open')) {
+        closeNav();
+    }
+});
 
 // ==========================================
 // 3. API HELPER
@@ -105,9 +155,16 @@ async function api(url, options) {
     try {
         data = await response.json();
     } catch {
-        throw Error('The server returned an invalid response. Please try again.');
+        const error = Error('The server returned an invalid response. Please try again.');
+        error.status = response.status;
+        throw error;
     }
-    if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
+    if (!response.ok) {
+        const error = Error(data.error || `HTTP ${response.status}`);
+        error.status = response.status;
+        error.data = data;
+        throw error;
+    }
     return data;
 }
 
@@ -118,6 +175,9 @@ async function api(url, options) {
 async function search() {
     const query = $('city').value.trim();
     const requestId = ++S.searchRequest;
+    // A newer search supersedes any air-quality request started for an older city.
+    ++S.airRequest;
+    $('places').replaceChildren();
     if (query.length < 2) {
         $('places').replaceChildren();
         const message = document.createElement('p');
@@ -139,17 +199,19 @@ async function search() {
             return;
         }
 
-        data.results.forEach((place) => {
+        const labels = data.results.map(place => [place.name, place.admin1, place.country].filter(Boolean).join(', '));
+        const labelCounts = labels.reduce((counts, label) => {
+            counts.set(label, (counts.get(label) || 0) + 1);
+            return counts;
+        }, new Map());
+        data.results.forEach((place, index) => {
             const button = document.createElement('button');
-
-            button.textContent = [
-                place.name,
-                place.admin1,
-                place.country
-            ].filter(Boolean).join(', ');
-
+            const baseLabel = labels[index];
+            const coordinates = [place.latitude, place.longitude].map(value => Number(value).toFixed(2)).join(', ');
+            button.textContent = labelCounts.get(baseLabel) > 1
+                ? `${baseLabel} · ${place.admin2 ? place.admin2 + ' · ' : ''}${coordinates}`
+                : baseLabel;
             button.onclick = () => load(place);
-
             $('places').append(button);
         });
     } catch (error) {
@@ -167,6 +229,7 @@ async function search() {
 
 async function load(place) {
     const requestId = ++S.airRequest;
+    $('city').value = [place.name, place.admin1, place.country].filter(Boolean).join(', ');
     // A plan is tied to the location and PM2.5 value used when it was generated.
     // Invalidate it immediately when another location is selected.
     $('planout').replaceChildren();
@@ -179,9 +242,17 @@ async function load(place) {
         const data = await api(`/api/air-quality?lat=${place.latitude}&lon=${place.longitude}`);
         if (requestId !== S.airRequest) return;
         const current=data?.current, latitude=Number(data?.latitude), longitude=Number(data?.longitude);
-        if(!current||!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(current.pm2_5)||!Number.isFinite(Date.parse(current.time))||
+        const timeText = typeof current?.time === 'string' ? current.time : '';
+        const hasExplicitZone = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(timeText);
+        const parsedCurrentTime = Date.parse(hasExplicitZone ? timeText : `${timeText}Z`);
+        const currentTimestamp = Number.isFinite(parsedCurrentTime)
+            ? parsedCurrentTime - (hasExplicitZone ? 0 : (Number(data?.utc_offset_seconds) || 0) * 1000)
+            : NaN;
+        const dataAge = Date.now() - currentTimestamp;
+        if(!current||!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(current.pm2_5)||!Number.isFinite(currentTimestamp)||
+            !Number.isFinite(dataAge)||dataAge>6*60*60*1000||dataAge< -60*60*1000||
             !Array.isArray(data.hourly?.time)||!Array.isArray(data.hourly?.pm2_5)||data.hourly.time.length!==data.hourly.pm2_5.length)
-            throw Error('Air-quality data is incomplete or unavailable for this location. Please try again.');
+            throw Error('Air-quality data is stale, incomplete, or unavailable for this location. Please try again.');
         S.place=place; S.air=data; $('status').textContent='CAMS model data loaded';
         const pairs=[['PM2.5',current.pm2_5,'µg/m³'],['PM10',current.pm10,'µg/m³'],['US AQI',current.us_aqi,'model index'],['NO₂',current.nitrogen_dioxide,'µg/m³']];
         $('metrics').innerHTML=pairs.map(item=>`<div>${item[0]}<b>${Number.isFinite(item[1])?item[1].toFixed(1):'—'}</b>${item[2]}</div>`).join('');
@@ -208,6 +279,13 @@ function chart(times, values, currentTime, currentValue) {
     if(Array.isArray(times)&&Array.isArray(values))for(let i=0;i<Math.min(times.length,values.length);i++){
         const time=Date.parse(times[i]),value=values[i];
         if(Number.isFinite(time)&&Number.isFinite(value)&&(!Number.isFinite(now)||time>now)&&(!Number.isFinite(now)||time<=now+86400000))series.push({time,value});
+    }
+    const futureReadings = series.filter(point => Number.isFinite(now) && point.time > now);
+    const forecastNote = $('forecast-note');
+    if (forecastNote) {
+        forecastNote.textContent = Number.isFinite(now) && Number.isFinite(currentValue) && futureReadings.length === 0
+            ? 'Forecast PM2.5 readings are unavailable. Only the current model estimate is shown.'
+            : '';
     }
     if(!series.length)return;series.sort((x,y)=>x.time-y.time);
     const start=series[0].time,end=start+86400000,max=Math.max(10,...series.map(x=>x.value))*1.15,left=w<420?48:42,right=14,top=12,bottom=27,ph=h-top-bottom,pw=w-left-right;
@@ -287,7 +365,7 @@ function plan() {
     if (indoor !== null) {
         actions.push([
             'Indoor/outdoor comparison',
-            `User-entered indoor PM2.5 ${indoor} µg/m³ versus CAMS model outdoor estimate ${Number(pm).toFixed(1)}. Compare only similar-time calibrated readings.`
+            `User-entered indoor PM2.5 ${indoor} µg/m³ versus CAMS model outdoor estimate ${Number(pm).toFixed(1)} µg/m³. Compare only similar-time calibrated readings.`
         ]);
     }
 
@@ -411,7 +489,7 @@ function sim() {
             : value.toFixed(digits);
     };
     const formatMinutes = (value, unavailable) =>
-        value === null ? unavailable : value > 0 && value < 0.05 ? '<0.1 min' : formatNumber(value, 1) + ' min';
+        value === null ? unavailable : !Number.isFinite(value) ? 'Unavailable' : value > 0 && value < 0.05 ? '<0.1 min' : formatNumber(value, 1) + ' min';
     const steadyStateLabel = steadyState === null
         ? (result.equilibrium === 'non-unique' ? 'Any concentration (no net change)' : 'No finite steady state')
         : formatNumber(steadyState) + ' µg/m³';
@@ -432,20 +510,22 @@ function sim() {
     const table = document.createElement('table');
     table.innerHTML = '<thead><tr><th>Time (h)</th><th>PM2.5 (µg/m³)</th></tr></thead>';
     const body = document.createElement('tbody');
-    series.forEach((point) => {
+    series.forEach((point, index) => {
         const row = document.createElement('tr');
         const time = document.createElement('td');
         const value = document.createElement('td');
         const interval = inputs.t / 24;
-        if (interval > 0 && interval < 1e-5) {
-            time.textContent = Number(point.time).toExponential(3);
+        if (inputs.t > 0 && inputs.t < 1e-5) {
+            time.textContent = point.time === 0 && index > 0
+                ? '<5e-324'
+                : Number(point.time).toExponential(3);
         } else {
             const timePrecision = interval > 0
                 ? Math.min(10, Math.max(1, Math.ceil(-Math.log10(interval)) + 1))
                 : 1;
             time.textContent = Number(point.time).toFixed(timePrecision);
         }
-        value.textContent = Number(point.concentration).toFixed(2);
+        value.textContent = formatNumber(Number(point.concentration));
         row.append(time, value);
         body.append(row);
     });
@@ -493,7 +573,16 @@ function renderHistory() {
         remove.type = 'button';
         remove.textContent = 'Delete';
         remove.addEventListener('click', () => {
-            S.experiments = loadExperiments().filter(item => item.id ? item.id !== experiment.id : item !== experiment);
+            let removedLegacyRecord = false;
+            const targetRecord = JSON.stringify(experiment);
+            S.experiments = loadExperiments().filter(item => {
+                if (experiment.id) return item.id !== experiment.id;
+                if (!removedLegacyRecord && JSON.stringify(item) === targetRecord) {
+                    removedLegacyRecord = true;
+                    return false;
+                }
+                return true;
+            });
             save();
             renderHistory();
         });
@@ -586,11 +675,16 @@ function renderAssistantMarkdown(container, markdown) {
     for (const rawLine of lines) {
         const line = rawLine.trim();
         if (!line) { list = null; continue; }
-        const itemMatch = line.match(/^(?:[-*]|\d+[.)])\s+(.+)$/);
-        if (itemMatch) {
-            if (!list) { list = document.createElement('ul'); container.append(list); }
+        const orderedMatch = line.match(/^(\d+)[.)]\s+(.+)$/);
+        const bulletMatch = line.match(/^[-*]\s+(.+)$/);
+        if (orderedMatch || bulletMatch) {
+            const listTag = orderedMatch ? 'ol' : 'ul';
+            if (!list || list.tagName.toLowerCase() !== listTag) {
+                list = document.createElement(listTag);
+                container.append(list);
+            }
             const item = document.createElement('li');
-            appendInlineMarkdown(item, itemMatch[1]);
+            appendInlineMarkdown(item, orderedMatch ? orderedMatch[2] : bulletMatch[1]);
             list.append(item);
             continue;
         }
@@ -603,6 +697,7 @@ function renderAssistantMarkdown(container, markdown) {
 }
 
 async function ask() {
+    if ($('ask').disabled) return;
     const question = $('question').value.trim();
 
     if (!question) return;
@@ -637,7 +732,9 @@ async function ask() {
                 context: {
                     location: S.place?.name || 'not selected',
                     outdoorPM25: S.air?.current?.pm2_5 ?? null,
-                    household: S.context || null
+                    household: S.context && S.place && S.air && S.context.location === S.place.name
+                        ? S.context
+                        : null
                 }
             })
         });
@@ -666,18 +763,16 @@ async function ask() {
         errorMessage.className =
             'bubble message error-message';
 
-        const isQuotaError =
-            /429|quota exceeded|rate limit|too many requests/i.test(
-                error.message || ''
-            );
+        const isRateLimited = error.status === 429;
+        const isDailyQuota = isRateLimited && /quota|daily/i.test(error.message || '');
 
-        errorMessage.textContent = isQuotaError
-            ? 'Daily AI limit reached. Gemini is temporarily unavailable ' +
-              'because today\'s API quota has been exhausted. Please try again ' +
-              'after the quota resets. Other AirLab features remain available.'
-            : 'Live request failed: ' +
-              error.message +
-              ' (No mock answer is shown as live.)';
+        errorMessage.textContent = isDailyQuota
+            ? 'Daily Gemini AI quota reached. The live assistant is temporarily unavailable. Please try again after the quota resets. Other AirLab features remain available.'
+            : isRateLimited
+                ? 'Gemini request limit reached. Please wait one minute before trying again. Other AirLab features remain available.'
+                : 'Live request failed: ' +
+                  error.message +
+                  ' (No mock answer is shown as live.)';
 
         $('chat').append(errorMessage);
         $('chat').scrollTop = $('chat').scrollHeight;
@@ -789,6 +884,13 @@ function invalidateMobilityResult() {
 
 // City search
 $('search').onclick = search;
+
+$('city').addEventListener('input', () => {
+    // Old suggestions must never remain selectable for a different query.
+    ++S.searchRequest;
+    ++S.airRequest;
+    $('places').replaceChildren();
+});
 
 $('city').onkeydown = (event) => {
     if (event.key === 'Enter') {

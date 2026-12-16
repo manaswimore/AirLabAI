@@ -43,7 +43,10 @@ function calculateIndoorPM25(input){
     const decayed=Math.sign(delta)*Math.exp(Math.log(Math.abs(delta))+exponent);
     return steadyState+decayed;
    }
-   return steadyState+delta*Math.exp(exponent);
+   const decay=Math.exp(exponent);
+   return decay<0.5
+    ? steadyState+delta*decay
+    : C0+(steadyState-C0)*(-Math.expm1(exponent));
   };
  }
  const concentration=at(t);if(!Number.isFinite(concentration)||concentration<0)throw new RangeError('The calculated concentration is outside the supported numeric range.');

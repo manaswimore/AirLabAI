@@ -501,6 +501,7 @@ async function route(req, res) {
                 results: (data.results || []).map((item) => ({
                     name: item.name,
                     admin1: item.admin1 || '',
+                    admin2: item.admin2 || '',
                     country: item.country || '',
                     latitude: item.latitude,
                     longitude: item.longitude,
@@ -631,9 +632,13 @@ async function route(req, res) {
             });
         }
 
-        const message = String(requestBody.message || '')
-            .trim()
-            .slice(0, 5000);
+        if (typeof requestBody.message !== 'string') {
+            return send(res, 400, {
+                error: 'Message must be a string.'
+            });
+        }
+
+        const message = requestBody.message.trim().slice(0, 5000);
 
         if (!message) {
             return send(res, 400, {

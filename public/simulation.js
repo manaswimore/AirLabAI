@@ -51,7 +51,13 @@ function calculateIndoorPM25(input){
    const exponent=(lambda===0&&k===0&&CADR>0)
     ? safeProduct([CADR,inverseVolume,time])
     : safeProduct([K,time]);
-   if(exponent>36)return steadyState+(C0-steadyState)*Math.exp(-exponent);
+   const delta=C0-steadyState;
+   if(exponent>700){
+    const logMagnitude=Math.log(Math.abs(delta))-exponent;
+    const decayed=delta===0||logMagnitude< -745?0:Math.sign(delta)*Math.exp(logMagnitude);
+    return steadyState+decayed;
+   }
+   if(exponent>36)return steadyState+delta*Math.exp(-exponent);
    const fraction=-Math.expm1(-exponent);
    return C0+(steadyState-C0)*fraction;
   };

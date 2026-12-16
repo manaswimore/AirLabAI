@@ -356,4 +356,18 @@ check(app.includes('function updateReadingLocation()'), 'Retained air-quality da
 check(app.includes('updateReadingLocation();'), 'Reading location label updates when data is cleared or loaded');
 check(css.includes('.reading-location:empty{display:none}'), 'Empty reading-location label does not create extra layout space');
 
+check(app.includes('place?.admin2'), 'Selected-city attribution includes distinguishing secondary locality');
+check(app.includes('formatSimulationNumber(value, digits = 2)'), 'A shared concentration formatter is used by current and saved simulations');
+check(app.includes('Math.abs(value) < 1e-2'), 'Small but nonzero simulator concentrations retain scientific notation');
+check(app.includes('formatSimulationNumber(concentration)'), 'Saved experiment history preserves small concentration precision');
+check(html.includes('Room volume (m³)'), 'Room volume input explicitly displays cubic metres');
+check(server.includes('const stateAliases ='), 'City search recognizes US state names and abbreviations');
+check(server.includes('const cityQuery = stateName ? query.slice(0, stateSuffix.index).trim() : query;'), 'City-state search separates the city name from a trailing state');
+check(server.includes("matches.filter(item => String(item.admin1 || '').toLowerCase() === stateName.toLowerCase())"), 'City-state fallback filters geocoding matches to the requested state');
+const formatterSource = app.match(/function formatSimulationNumber\\(value, digits = 2\\) \\{[\\s\\S]*?\\n\\}/);
+check(Boolean(formatterSource), 'Concentration formatter is available for direct regression testing');
+const formatSimulationNumber = vm.runInNewContext('(' + formatterSource[0] + ')');
+check(formatSimulationNumber(0.0007) === '7.000e-4', 'A 0.0007 µg/m³ concentration is not rounded to zero');
+check(formatSimulationNumber(0.0000875) === '8.750e-5', 'Tiny intermediate concentrations retain scientific notation');
+
 console.log('AirLab tests passed: ' + assertions + ' assertions.');

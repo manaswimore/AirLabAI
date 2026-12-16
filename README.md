@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # AirLab AI — Black & Pink Edition — rebuilt for PromptWars Challenge 06
 
 ## Run (Windows)
@@ -28,3 +29,7 @@ Educational information only; not medical advice.
 
 ## Interface theme update
 The interface uses a responsive black and pink visual system, including a dark workspace, pink active navigation and action accents, updated metric cards, form controls, chat bubbles, mobile layouts, and an SVG favicon. The underlying page IDs and application workflows are preserved. Google Fonts are loaded through the HTML stylesheet link; the rest of the interface uses system fallbacks.
+=======
+# AirLabAI
+AI-powered Air Quality Intelligence and Action Platform
+>>>>>>> 2bffc47941a6559a70019618709ea780cf9cac96

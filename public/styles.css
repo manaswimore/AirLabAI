@@ -206,6 +206,7 @@ footer{padding:30px 0 12px;margin-top:18px;border-top:1px solid var(--line);colo
 /* Mobile and tablet */
 @media(max-width:1100px){main{padding-left:25px;padding-right:25px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:850px){
+  #nav-backdrop{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.52)}
   #side{width:282px;transform:translateX(-105%);transition:transform .24s ease;box-shadow:20px 0 55px rgba(0,0,0,.45)}
   #side.open{transform:translateX(0)}
   .nav-close{display:grid;place-items:center;position:sticky;align-self:flex-end;top:0;margin:-7px 0 7px auto;width:34px;height:34px;flex:none;border:1px solid var(--line);border-radius:9px;background:#211623;color:var(--pink-2);font-size:22px;line-height:1;z-index:2}

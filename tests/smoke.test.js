@@ -364,7 +364,7 @@ check(html.includes('Room volume (m³)'), 'Room volume input explicitly displays
 check(server.includes('const stateAliases ='), 'City search recognizes US state names and abbreviations');
 check(server.includes('const cityQuery = stateName ? query.slice(0, stateSuffix.index).trim() : query;'), 'City-state search separates the city name from a trailing state');
 check(server.includes("matches.filter(item => String(item.admin1 || '').toLowerCase() === stateName.toLowerCase())"), 'City-state fallback filters geocoding matches to the requested state');
-const formatterSource = app.match(/function formatSimulationNumber\\(value, digits = 2\\) \\{[\\s\\S]*?\\n\\}/);
+const formatterSource = app.match(/function formatSimulationNumber\(value, digits = 2\) \{[\s\S]*?\n\}/);
 check(Boolean(formatterSource), 'Concentration formatter is available for direct regression testing');
 const formatSimulationNumber = vm.runInNewContext('(' + formatterSource[0] + ')');
 check(formatSimulationNumber(0.0007) === '7.000e-4', 'A 0.0007 µg/m³ concentration is not rounded to zero');

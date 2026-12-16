@@ -142,6 +142,12 @@ checkClose(
     'Absolute t90 is reported in minutes'
 );
 
+assert.throws(() => calculate({ ...base, t: 1e308 }), /87,600 hours/, 'Unsupported extreme duration is rejected before time-series generation');
+
+const hugeInitial = calculate({ ...base, C0: 1e18, t: 24 });
+checkClose(hugeInitial.concentration, hugeInitial.steadyState, 1e-9, 'Large initial concentration decays to steady state without cancellation to zero');
+check(hugeInitial.timeSeries.every(point => Number.isFinite(point.time)), 'All accepted simulation timestamps remain finite');
+
 const longRun = calculate({ ...base, t: 1000 });
 checkClose(
     longRun.concentration,
@@ -242,6 +248,13 @@ checkClose(nearZero.concentration,223,1e-8,'Near-zero rate uses stable concentra
 const extreme=calculate({C0:55,Co:80,V:50,lambda:1e308,P:.65,k:0,CADR:50,source:250,t:2.302585092994046});
 checkClose(extreme.concentration,52,1e-8,'Extreme finite rate avoids Infinity and NaN');
 check(app.includes("$('simseries').replaceChildren(table)"), 'simulator renders a unit-labelled time series');
+check(html.includes('Initial PM2.5 C₀ (µg/m³)'), 'initial PM2.5 field shows concentration units');
+check(html.includes('Outdoor PM2.5 (µg/m³)'), 'outdoor PM2.5 field shows concentration units');
+check(app.includes('renderAssistantMarkdown(responseBody, data.reply)'), 'Gemini replies use safe Markdown rendering');
+check(app.includes('Inputs changed. Run Compare routine again'), 'mobility estimate is invalidated after input changes');
+check(app.includes('Carpool assumption: two commuters share one vehicle'), 'carpool estimate discloses its occupancy assumption');
+check(app.includes('window.scrollTo(0, 0)'), 'navigation resets scroll position');
+check(app.includes('Previous readings have been cleared'), 'failed city search clears stale readings');
 check(app.includes("$('simout').replaceChildren()"), 'invalid simulator output is cleared');
 check(app.includes('annualSoloKm'), 'mobility uses a shared annual solo-driving baseline');
 check(html.includes('<option value="home">Work from home</option>'), 'work-from-home mode is available');

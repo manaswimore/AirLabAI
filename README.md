@@ -1,5 +1,5 @@
 <<<<<<< HEAD
-# AirLab AI — Black & Pink Edition — rebuilt for PromptWars Challenge 06
+# AirLab AI 
 
 ## Run (Windows)
 1. Extract ZIP and open the `airlab-ai` folder.

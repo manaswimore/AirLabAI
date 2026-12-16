@@ -485,9 +485,16 @@ async function route(req, res) {
         }
 
         try {
+            // Open-Meteo's name search can miss a city when the state is appended
+            // without punctuation (for example, "Portland Maine"). Recognize a
+            // trailing US state and search the city separately, then filter by state.
+            const stateAliases = {"alabama":"Alabama","al":"Alabama","alaska":"Alaska","ak":"Alaska","arizona":"Arizona","az":"Arizona","arkansas":"Arkansas","ar":"Arkansas","california":"California","ca":"California","colorado":"Colorado","co":"Colorado","connecticut":"Connecticut","ct":"Connecticut","delaware":"Delaware","de":"Delaware","florida":"Florida","fl":"Florida","georgia":"Georgia","ga":"Georgia","hawaii":"Hawaii","hi":"Hawaii","idaho":"Idaho","id":"Idaho","illinois":"Illinois","il":"Illinois","indiana":"Indiana","in":"Indiana","iowa":"Iowa","ia":"Iowa","kansas":"Kansas","ks":"Kansas","kentucky":"Kentucky","ky":"Kentucky","louisiana":"Louisiana","la":"Louisiana","maine":"Maine","me":"Maine","maryland":"Maryland","md":"Maryland","massachusetts":"Massachusetts","ma":"Massachusetts","michigan":"Michigan","mi":"Michigan","minnesota":"Minnesota","mn":"Minnesota","mississippi":"Mississippi","ms":"Mississippi","missouri":"Missouri","mo":"Missouri","montana":"Montana","mt":"Montana","nebraska":"Nebraska","ne":"Nebraska","nevada":"Nevada","nv":"Nevada","new hampshire":"New Hampshire","nh":"New Hampshire","new jersey":"New Jersey","nj":"New Jersey","new mexico":"New Mexico","nm":"New Mexico","new york":"New York","ny":"New York","north carolina":"North Carolina","nc":"North Carolina","north dakota":"North Dakota","nd":"North Dakota","ohio":"Ohio","oh":"Ohio","oklahoma":"Oklahoma","ok":"Oklahoma","oregon":"Oregon","or":"Oregon","pennsylvania":"Pennsylvania","pa":"Pennsylvania","rhode island":"Rhode Island","ri":"Rhode Island","south carolina":"South Carolina","sc":"South Carolina","south dakota":"South Dakota","sd":"South Dakota","tennessee":"Tennessee","tn":"Tennessee","texas":"Texas","tx":"Texas","utah":"Utah","ut":"Utah","vermont":"Vermont","vt":"Vermont","virginia":"Virginia","va":"Virginia","washington":"Washington","wa":"Washington","west virginia":"West Virginia","wv":"West Virginia","wisconsin":"Wisconsin","wi":"Wisconsin","wyoming":"Wyoming","wy":"Wyoming"};
+            const stateSuffix = query.match(/\\s+([A-Za-z]{2}|[A-Za-z]+)$/);
+            const stateName = stateSuffix ? stateAliases[stateSuffix[1].toLowerCase()] : '';
+            const cityQuery = stateName ? query.slice(0, stateSuffix.index).trim() : query;
             const params = new URLSearchParams({
-                name: query,
-                count: '6',
+                name: cityQuery,
+                count: stateName ? '100' : '6',
                 language: 'en',
                 format: 'json'
             });
@@ -496,9 +503,13 @@ async function route(req, res) {
                 `https://geocoding-api.open-meteo.com/v1/search?${params}`,
                 24 * 60 * 60 * 1000
             );
+            const matches = data.results || [];
+            const results = stateName
+                ? matches.filter(item => String(item.admin1 || '').toLowerCase() === stateName.toLowerCase()).slice(0, 6)
+                : matches.slice(0, 6);
 
             return send(res, 200, {
-                results: (data.results || []).map((item) => ({
+                results: results.map((item) => ({
                     name: item.name,
                     admin1: item.admin1 || '',
                     admin2: item.admin2 || '',

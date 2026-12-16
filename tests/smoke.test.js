@@ -211,7 +211,7 @@ check(app.includes('history.replaceChildren()'), 'safe history check');
 
 check(app.includes('escapeCell'), 'CSV escaping check');
 
-check(app.includes(".join('\\\\r\\\\n')"), 'CSV uses real CRLF row separators');
+check(app.includes(".join('\\r\\n')"), 'CSV uses real CRLF row separators');
 
 check(app.includes('No matching place found'), 'unknown city feedback');
 

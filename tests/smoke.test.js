@@ -222,7 +222,7 @@ check(app.includes("Math.ceil(-Math.log10(interval)) + 1"), 'time-series precisi
 check(app.includes("formatNumber(steadyState)"), 'large steady-state values use compact numeric formatting');
 check(app.includes("formatNumber(value, 1)"), 'large t90 values use compact numeric formatting');
 check(app.includes("Location changed or refreshed. Generate a new household plan"), 'location changes invalidate prior household plan output');
-check(css.includes("white-space:normal;line-height:1.25;overflow-wrap:anywhere"), 'mobile location status can wrap instead of clipping');
+check(css.includes("white-space:normal;line-height:1.25;overflow-wrap:break-word"), 'mobile location status can wrap instead of clipping');
 check(html.includes("Room volume V (m³)"), 'simulator room volume unit is explicit');
 check(html.includes("Filter CADR (m³/h)"), 'simulator CADR unit is explicit');
 check(server.includes("candidate.finishReason !== 'STOP'"), 'non-complete Gemini finish reasons are rejected');

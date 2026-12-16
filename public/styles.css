@@ -267,3 +267,8 @@ footer{padding:30px 0 12px;margin-top:18px;border-top:1px solid var(--line);colo
 .assistant-response code{padding:1px 4px;border-radius:4px;background:#100b14;color:#ffc0dc}
 #mobout small{display:block;line-height:1.6}
 @media(max-width:560px){#chart{max-width:100%}.cols article{overflow:hidden}}
+
+
+/* Keep the retained readings explicitly associated with their selected city during searches. */
+.reading-location{margin:0 0 12px;padding:9px 12px;border-left:2px solid var(--pink);border-radius:0 8px 8px 0;background:rgba(255,79,154,.055);color:#d9c4d4;font-size:11px;line-height:1.5}
+.reading-location:empty{display:none}

@@ -20,10 +20,23 @@ const S = {
     place: null, air: null, experiments: loadExperiments(),
     searchRequest: 0, airRequest: 0
 };
+function placeLabel(place) {
+    return [place?.name, place?.admin1, place?.country].filter(Boolean).join(', ');
+}
+
+function updateReadingLocation() {
+    const locationLabel = $('reading-location');
+    if (!locationLabel) return;
+    locationLabel.textContent = S.place && S.air
+        ? `Air-quality readings, forecast and interpretation shown below are for ${placeLabel(S.place)}.`
+        : '';
+}
+
 function clearAirDisplay(message) {
     S.place = null;
     S.air = null;
     S.context = null;
+    updateReadingLocation();
     $('planout').replaceChildren();
     const statusMessage = message && message.startsWith('No matching place found')
         ? 'No match · readings cleared'
@@ -172,6 +185,17 @@ async function api(url, options) {
 // 4. AIR QUALITY: CITY SEARCH
 // ==========================================
 
+function clearNoMatchWarning() {
+    if ($('status').textContent.startsWith('No match')) {
+        $('status').textContent = S.place && S.air ? 'CAMS model data loaded' : 'Choose a location';
+    }
+    if ($('insight').textContent.startsWith('No matching place found')) {
+        $('insight').textContent = S.place && S.air
+            ? `Showing the last loaded air-quality data for ${placeLabel(S.place)} while you choose a new location.`
+            : 'Choose a location to load the current model estimate.';
+    }
+}
+
 async function search() {
     const query = $('city').value.trim();
     const requestId = ++S.searchRequest;
@@ -199,7 +223,9 @@ async function search() {
             return;
         }
 
-        const labels = data.results.map(place => [place.name, place.admin1, place.country].filter(Boolean).join(', '));
+        // A successful lookup supersedes any no-match warning from an earlier query.
+        clearNoMatchWarning();
+        const labels = data.results.map(place => placeLabel(place));
         const labelCounts = labels.reduce((counts, label) => {
             counts.set(label, (counts.get(label) || 0) + 1);
             return counts;
@@ -229,7 +255,7 @@ async function search() {
 
 async function load(place) {
     const requestId = ++S.airRequest;
-    $('city').value = [place.name, place.admin1, place.country].filter(Boolean).join(', ');
+    $('city').value = placeLabel(place);
     // A plan is tied to the location and PM2.5 value used when it was generated.
     // Invalidate it immediately when another location is selected.
     $('planout').replaceChildren();
@@ -253,7 +279,7 @@ async function load(place) {
             !Number.isFinite(dataAge)||dataAge>6*60*60*1000||dataAge< -60*60*1000||
             !Array.isArray(data.hourly?.time)||!Array.isArray(data.hourly?.pm2_5)||data.hourly.time.length!==data.hourly.pm2_5.length)
             throw Error('Air-quality data is stale, incomplete, or unavailable for this location. Please try again.');
-        S.place=place; S.air=data; $('status').textContent='CAMS model data loaded';
+        S.place=place; S.air=data; updateReadingLocation(); $('status').textContent='CAMS model data loaded';
         const pairs=[['PM2.5',current.pm2_5,'µg/m³'],['PM10',current.pm10,'µg/m³'],['US AQI',current.us_aqi,'model index'],['NO₂',current.nitrogen_dioxide,'µg/m³']];
         $('metrics').innerHTML=pairs.map(item=>`<div>${item[0]}<b>${Number.isFinite(item[1])?item[1].toFixed(1):'—'}</b>${item[2]}</div>`).join('');
         $('insight').textContent=current.pm2_5<=15?'Relatively lower modelled particle level; continue checking local readings.':current.pm2_5<=35?'Elevated modelled particles; reduce exposure near traffic and compare indoor/outdoor readings.':current.pm2_5<=55?'High modelled particles; reduce strenuous outdoor activity and protect indoor air.':'Very high modelled particles; reduce prolonged outdoor exertion and check official advisories.';
